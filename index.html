@@ -911,7 +911,7 @@ function itemRepMap() { const m = {}; Object.values(RAW.progress || {}).forEach(
 const PAD_KIND = "תט״ז", PAD_KINDS = ["תט״ז", "חדר טרפו"];   // פריטים עם שלב "הכנת משטח" של קבלן הגזרה
 function padRepMap() { const m = {}; Object.values(RAW.progress || {}).forEach(p => { if (p.review || !p.itemIds) return; Object.keys(p.itemIds).forEach(id => { const i = RAW.items?.[id]; if (i && PAD_KINDS.includes(i.kind) && i.mainId && i.mainId === p.contractorId && (!m[id] || String(p.date) < String(m[id].date))) m[id] = p; }); }); return m; }
 /** מלאכה ביחידות שמקושרת לסוג פריט (תט״ז / חדר טרפו / שער) של אותו קבלן — הביצוע = הפריטים שהושלמו */
-const ACT_KINDS = [[/אירי/, "מעביר אירי"], [/תט["״׳']{0,2}ז/, "תט״ז"], [/טרפו/, "חדר טרפו"], [/שער/, "שערים"]];
+const ACT_KINDS = [[/אירי/, "מעביר אירי"], [/תט["״׳']{0,2}ז/, "תט״ז"], [/טרפו/, "חדר טרפו"], [/שער/, "שערים"], [/שקד/, "ארון שקד"]];
 function actKind(d, a) { const m = ACT_KINDS.find(([re]) => re.test(a?.name || "")); return m && d.items.some(i => i.kind === m[1] && i.contractorId === a.contractorId && i.status !== "מבוטל") ? m[1] : null; }
 /** הזמנה שהוגדרה לפי חתכים הנדסיים (מחתך–עד חתך): האורך = מספר החתכים × 20 מ׳ בקטעי התכנון של הקבלן, והק.ד. נגזר מהחתכים */
 function ordSecKeys(cid) { const out = { f: "secFrom", t: "secTo" };
