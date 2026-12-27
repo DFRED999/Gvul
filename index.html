@@ -4265,21 +4265,46 @@ function gapLines(L, compact) {
 }
 function gapHtml(p) {
   const { dir, ment } = gapIssues(p), CK = gapChecks(p), pm = gapPrevMtg(p), pmOpen = pm ? mtgTasks(pm.id).filter(i => i.status !== "סגור") : [];
-  const th = t => `<th style="background:#34557a;color:#fff;text-align:right;padding:4px 6px;border:1px solid #34557a;font-size:10pt">${t}</th>`, td = (t, st = "") => `<td style="border:1px solid #cfd6de;padding:4px 6px;vertical-align:top;${st}">${t}</td>`;
-  const h2 = t => `<h2 style="font-size:13pt;color:#34557a;margin:16px 0 6px;border-bottom:2px solid #34557a;padding-bottom:2px;page-break-after:avoid">${t}</h2>`;
-  const cn = i => RAW.contractors?.[i.contractorId]?.name || "כללי";
-  const itab = (L, short) => `<table style="width:100%;border-collapse:collapse;font-size:9.5pt"><tr>${["קוד", "נושא", ...(p.k.startsWith("c:") ? [] : ["קבלן"]), "מי מטפל / אחראי", "חשיבות", "יעד", short ? "" : "מצב אחרון"].filter(x => x !== "").map(th).join("")}</tr>${L.map(i => `<tr>${td(`<b>${esc(i.code || "")}</b>`, "direction:ltr;text-align:right;white-space:nowrap")}${td(`<b>${esc(i.title || "")}</b>${linksOf(i).length ? `<br><span style="color:#777;font-size:8.5pt">${esc(linksOf(i).map(l => l.lab).join(" · "))}</span>` : ""}`)}${p.k.startsWith("c:") ? "" : td(esc(cn(i)))}
-      ${td(esc([i.owner, leadOf(i)].filter(Boolean).filter((v, k, a) => a.indexOf(v) === k).join(" / ") || "—"))}${td(esc(priN(i.priority) || ""), priN(i.priority) === "דחוף" ? "color:#b3261e;font-weight:700" : "")}${td(fmtD(i.due) || "—", wLate(i) ? "color:#b3261e;font-weight:700" : "")}${short ? "" : td(`${esc(i.last || "")}${i.updated ? `<br><span style="color:#777;font-size:8.5pt">${fmtD(i.updated)}</span>` : ""}`)}</tr>`).join("")}</table>`;
-  const SEV = { red: "#b3261e", orange: "#c96a12", blue: "#34557a" };
-  const ck = CK.map(c => `<div style="margin:6px 0 10px;border-inline-start:4px solid ${SEV[c.sev] || "#34557a"};padding-inline-start:8px"><b>${esc(c.t)}</b>${c.sub ? `<div style="color:#555;font-size:9.5pt">${esc(c.sub)}</div>` : ""}<div style="font-size:9.5pt;color:#333">${gapLines(c.lines, c.compact)}</div></div>`).join("");
+  const d0 = D(), NAVY = "#24405e", LINE = "#dfe4ea", MUTE = "#6b7680", RED = "#b3261e";
+  const PRI_C = { "דחוף": ["#fde3e1", RED], "גבוה": ["#fdebd6", "#9a4d0b"], "בינוני": ["#fbf3d6", "#7a5d00"], "שוטף": ["#eceff2", "#59636e"] };
+  const pill = (t, bg, fg) => `<span style="display:inline-block;background:${bg};color:${fg};border-radius:10px;padding:1px 8px;font-size:8.5pt;font-weight:700;white-space:nowrap">${t}</span>`;
+  const cOf = i => RAW.contractors?.[i.contractorId] ? { id: i.contractorId, ...RAW.contractors[i.contractorId] } : null;
+  const colOf = i => { const c = cOf(i); return c ? cColor(d0, c) : "#9aa3ad"; };
+  const byC = !p.k.startsWith("c:"), nCol = byC ? 6 : 6;
+  const th = (t, w = "") => `<th style="background:${NAVY};color:#fff;text-align:right;padding:6px 7px;font-size:9pt;font-weight:700;${w ? "width:" + w : ""}">${t}</th>`;
+  const td = (t, st = "") => `<td style="padding:6px 7px;vertical-align:top;border-bottom:1px solid ${LINE};${st}">${t}</td>`;
+  const row = (i, k, short) => { const pr = priN(i.priority), [pb, pf] = PRI_C[pr] || PRI_C["שוטף"], late = wLate(i), lead = leadOf(i), bg = k % 2 ? "#f7f9fb" : "#fff";
+    return `<tr style="background:${bg};page-break-inside:avoid">
+      ${td(`<b style="color:${NAVY}">${esc(i.code || "")}</b>`, `direction:ltr;text-align:right;white-space:nowrap;border-right:4px solid ${pr === "דחוף" ? RED : colOf(i)}`)}
+      ${td(`<b>${esc(i.title || "")}</b>${linksOf(i).length ? `<div style="color:${MUTE};font-size:8.5pt;margin-top:2px">🔗 ${esc(linksOf(i).map(l => l.lab).join(" · "))}</div>` : ""}${!byC || short ? "" : ""}`)}
+      ${td(`<b>${esc(i.owner || "—")}</b>${lead && lead !== i.owner ? `<div style="color:${MUTE};font-size:8.5pt">אחראי: ${esc(lead)}</div>` : ""}`)}
+      ${td(pr ? pill(esc(pr), pb, pf) : "", "text-align:center")}
+      ${td(i.due ? (late ? `${pill(fmtD(i.due), "#fde3e1", RED)}<div style="color:${RED};font-size:8pt;font-weight:700;margin-top:2px">באיחור</div>` : `<span style="white-space:nowrap">${fmtD(i.due)}</span>`) : `<span style="color:#b0b7be">—</span>`, "text-align:center")}
+      ${short ? "" : td(`${esc(i.last || "")}${i.updated ? `<div style="color:${MUTE};font-size:8pt;margin-top:2px">עודכן ${fmtD(i.updated)}</div>` : ""}`, "font-size:9pt;color:#2b3640")}</tr>`; };
+  const head = short => `<thead><tr>${th("קוד", short ? "9%" : "7%")}${th("נושא", short ? "45%" : "25%")}${th("מטפל", short ? "18%" : "13%")}${th("חשיבות", short ? "12%" : "8%")}${th("יעד", short ? "16%" : "9%")}${short ? "" : th("מצב אחרון", "38%")}</tr></thead>`;
+  const grpRow = (lab, col, a, short) => `<tr style="page-break-after:avoid"><td colspan="${short ? 5 : nCol}" style="padding:10px 0 4px;border-bottom:2px solid ${col}"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${col};margin-left:6px"></span><b style="font-size:11pt;color:${NAVY}">${esc(lab)}</b> <span style="color:${MUTE};font-size:9pt">· ${a.length} נושאים${a.filter(x => priN(x.priority) === "דחוף").length ? ` · <b style="color:${RED}">${a.filter(x => priN(x.priority) === "דחוף").length} דחופים</b>` : ""}${a.filter(wLate).length ? ` · <b style="color:${RED}">${a.filter(wLate).length} באיחור</b>` : ""}</span></td></tr>`;
+  const itab = (L, short, group) => { let body = "";
+    if (group) { const order = [...d0.contractors.filter(isMain).sort(byNorth), ...d0.contractors.filter(c => !isMain(c)).sort(byNorth)].map(c => c.id);
+      const keys = [...new Set(L.map(i => RAW.contractors?.[i.contractorId] ? i.contractorId : ""))].sort((a, b) => (a ? order.indexOf(a) : 1e9) - (b ? order.indexOf(b) : 1e9));
+      keys.forEach(k => { const a = L.filter(i => (RAW.contractors?.[i.contractorId] ? i.contractorId : "") === k); body += grpRow(k ? RAW.contractors[k].name : "כללי", k ? cColor(d0, { id: k, ...RAW.contractors[k] }) : "#9aa3ad", a, short) + a.map((i, n) => row(i, n, short)).join(""); }); }
+    else body = L.map((i, n) => row(i, n, short)).join("");
+    return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:9.5pt;margin-top:4px">${head(short)}<tbody>${body}</tbody></table>`; };
+  const h2 = (n, t, sub = "") => `<h2 style="font-size:13pt;color:${NAVY};margin:22px 0 6px;page-break-after:avoid"><span style="display:inline-block;background:${NAVY};color:#fff;border-radius:6px;padding:0 8px;margin-left:8px">${n}</span>${t}${sub ? ` <span style="font-size:9.5pt;color:${MUTE};font-weight:400">${sub}</span>` : ""}</h2>`;
+  const SEV = { red: RED, orange: "#c96a12", blue: NAVY };
+  const ck = CK.map(c => `<div style="margin:6px 0 10px;border-right:4px solid ${SEV[c.sev] || NAVY};padding-right:10px;background:#f7f9fb;padding:6px 10px 6px 6px"><b>${esc(c.t)}</b>${c.sub ? `<div style="color:#555;font-size:9.5pt">${esc(c.sub)}</div>` : ""}<div style="font-size:9.5pt;color:#333">${gapLines(c.lines, c.compact)}</div></div>`).join("");
   const urg = dir.filter(i => priN(i.priority) === "דחוף").length, late = dir.filter(wLate).length;
-  let n = 0; const H = t => h2(`${++n}. ${t}`);
-  return `<div style="display:flex;justify-content:space-between;align-items:baseline"><h1 style="font-size:17pt;margin:0">פערים מול ${esc(p.l)}</h1><b style="color:#34557a">ב.ד. אטלס</b></div>
-    <div style="color:#5a665f">${fmtD(todayStr())} · ${dir.length} נושאים פתוחים${urg ? ` · <b style="color:#b3261e">${urg} דחופים</b>` : ""}${late ? ` · <b style="color:#b3261e">${late} באיחור</b>` : ""} · ${CK.length} ממצאים מהנתונים${ment.length ? ` · ${ment.length} מוזכר` : ""}</div>
-    ${H(`נושאים פתוחים (${dir.length})`)}${dir.length ? itab(dir) : "<p>אין נושאים פתוחים.</p>"}
-    ${CK.length ? H("ממצאים מהנתונים באתר") + ck : ""}
-    ${pm ? H(`מהדיון הקודם — ${esc(pm.title || "")} ${fmtD(pm.date)}`) + (mtgDecs(pm).length ? `<p style="margin:0 0 4px"><b>החלטות:</b><br>${mtgDecs(pm).map(x => "• " + esc(x.text)).join("<br>")}</p>` : "") + (pmOpen.length ? `<p style="margin:6px 0 4px"><b>משימות שעוד פתוחות (${pmOpen.length}):</b></p>${itab(pmOpen, true)}` : "<p>כל המשימות מהדיון הקודם נסגרו.</p>") : ""}
-    ${ment.length ? H(`רק מוזכר (${ment.length})`) + `<p style="color:#777;font-size:9pt;margin:0 0 4px">נושאים של גורמים אחרים שבהם ${esc(p.l)} מוזכר בטקסט — לידיעה.</p>` + itab(ment, true) : ""}`;
+  const kpi = (v, l, c) => `<td style="width:25%;padding:0 4px"><div style="border:1px solid ${LINE};border-top:4px solid ${c};border-radius:8px;padding:8px 10px;background:#fff"><div style="font-size:20pt;font-weight:800;color:${c};line-height:1.1">${v}</div><div style="font-size:9pt;color:${MUTE}">${l}</div></div></td>`;
+  let n = 0;
+  return `<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr><td style="background:${NAVY};color:#fff;padding:14px 18px;border-radius:10px">
+      <div style="font-size:9.5pt;opacity:.8;letter-spacing:.3px">מצע לדיון · מכשול גבול</div>
+      <div style="font-size:19pt;font-weight:800;margin:2px 0">פערים מול ${esc(p.l)}</div>
+      <div style="font-size:10pt;opacity:.85">${DOW_HE[new Date().getDay()]} ${fmtD(todayStr())}${pm ? ` · דיון קודם: ${esc(pm.title || "")} ${fmtD(pm.date)}` : ""}</div></td></tr></table>
+    <table style="width:100%;border-collapse:separate;border-spacing:0;margin:0 -4px 6px"><tr>${kpi(dir.length, "נושאים פתוחים", NAVY)}${kpi(urg, "דחופים", urg ? RED : "#9aa3ad")}${kpi(late, "באיחור", late ? RED : "#9aa3ad")}${kpi(CK.length, "ממצאים מהנתונים", CK.length ? "#c96a12" : "#9aa3ad")}</tr></table>
+    ${h2(++n, "נושאים פתוחים", `(${dir.length})`)}${dir.length ? itab(dir, false, byC) : "<p>אין נושאים פתוחים.</p>"}
+    ${CK.length ? h2(++n, "ממצאים מהנתונים באתר") + ck : ""}
+    ${pm ? h2(++n, `מהדיון הקודם — ${esc(pm.title || "")}`, fmtD(pm.date)) + (mtgDecs(pm).length ? `<div style="background:#f2ecfa;border-radius:8px;padding:8px 12px;margin:4px 0 8px"><b style="color:#6a3f99">החלטות</b>${mtgDecs(pm).map(x => `<div style="font-size:9.5pt;margin-top:3px">• ${esc(x.text)}</div>`).join("")}</div>` : "") + (pmOpen.length ? `<p style="margin:6px 0 4px"><b>משימות שעוד פתוחות (${pmOpen.length}):</b></p>${itab(pmOpen, true, false)}` : `<p style="color:#2e7d4f">✓ כל המשימות מהדיון הקודם נסגרו.</p>`) : ""}
+    ${ment.length ? h2(++n, "רק מוזכר", `(${ment.length})`) + `<p style="color:${MUTE};font-size:9pt;margin:0 0 4px">נושאים של גורמים אחרים שבהם ${esc(p.l)} מוזכר בטקסט — לידיעה.</p>` + itab(ment, true, false) : ""}
+    <div style="margin-top:18px;border-top:1px solid ${LINE};padding-top:6px;color:${MUTE};font-size:8pt">הופק ${fmtD(todayStr())} ${new Date().toTimeString().slice(0, 5)}</div>`;
 }
 function gapTxt(p) {
   const { dir, ment } = gapIssues(p), CK = gapChecks(p);
