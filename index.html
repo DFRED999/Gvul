@@ -124,6 +124,7 @@ h2 { font-size: 17px; margin: 0 0 12px; font-weight: 700; }
 .w-dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; } .w-dc { font: inherit; text-align: right; background: #f2f6fb; border: 1px solid #c9d8e8; border-radius: 10px; padding: 9px 11px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; } .w-dc span, .w-dc small { font-size: 12px; color: #5d665f; }
 .w-df { display: flex; gap: 10px; flex-wrap: wrap; } .w-df .field { flex: 1; min-width: 150px; margin: 0; }
 .w-prev { border: 1px dashed #b9cbe0; background: #f8fbfe; } .w-prev summary { cursor: pointer; }
+.mtu-l { display: flex; flex-direction: column; gap: 4px; } .mtu-r { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid #e3e6e0; border-radius: 8px; cursor: pointer; } .mtu-r:has(input:disabled) { opacity: .55; } .mtu-r input { margin-top: 4px; }
 .w-decs, .w-ups { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; } .w-dec { font-size: 13.5px; } .w-k { display: inline-block; border-radius: 6px; padding: 0 7px; font-size: 11.5px; font-weight: 800; margin-inline-end: 6px; } .w-k.dec { background: #f2ecfa; color: #6a3f99; } .w-k.upd { background: #e3ecf6; color: #24507e; } .w-x { cursor: pointer; color: #999; margin-inline-start: 6px; }
 .w-sumprev { max-height: 55vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 10px 0; background: #fff; font-size: 13px; } .w-sumprev h2 { font-size: 14px; color: #34557a; margin: 12px 0 5px; }
 .w-lc { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; min-width: 170px; } .w-iss { font: inherit; text-align: right; font-size: 12px; background: #fff4e6; border: 1px solid #f1c48d; border-radius: 7px; padding: 3px 7px; cursor: pointer; max-width: 320px; } .w-iss.u { background: #fde8e4; border-color: #f0a99c; } .w-iss.l b { color: var(--warn); } .w-iss small { display: block; color: #6b6355; }
@@ -3969,6 +3970,82 @@ async function wCreate(rec, note = "") {
     contractorId: cid, code: nextIssueCode(cid, rec.scope), opened: today, updated: today, last: note, by: tkWho(),
     history: { [newId()]: { date: today, text: note || (rec.src ? `נפתח ב${rec.src.t} ${fmtD(rec.src.d)}` : "נפתח"), by: tkWho(), ...(rec.src ? { mtg: rec.src.id } : {}) } }, ...(isMgr() ? {} : { unseen: new Date().toISOString() }) });
 }
+/* ---------- עדכוני דיון מקובץ: קובץ שינויים בלבד (מוכן מסיכום ישיבה) → מסך אישור → מוחל על הנתונים הקיימים. לא מחליף שום דבר אחר ---------- */
+const MTU_TYPE = "gvul-mtg-updates";
+function mtuExport() {   // רשימת נושאים פתוחים + פריטים — כדי להכין קובץ עדכונים בלי גיבוי מלא
+  const C = RAW.contractors || {}, cn = id => C[id]?.name || "כללי";
+  const issues = list("issues").filter(i => i.status !== "סגור").map(i => ({ id: i.id, code: i.code || "", title: i.title || "", contractor: cn(i.contractorId), contractorId: i.contractorId || "", status: i.status || "", owner: i.owner || "", due: i.due || "", kdFrom: i.kdFrom || "", kdTo: i.kdTo || "", last: i.last || "", updated: i.updated || "" }));
+  const items = list("items").filter(i => i.status !== "מבוטל").map(i => ({ id: i.id, kind: i.kind || "", gateType: i.gateType || "", name: i.name || "", kdFrom: i.kdFrom || "", status: i.status || "", contractorId: i.contractorId || "" }));
+  const j = { type: "gvul-open-issues", exportedAt: new Date().toISOString(), contractors: Object.entries(C).map(([id, c]) => ({ id, name: c.name || "" })), team: teamNames(), owners: ISSUE_OWNERS, issues, items };
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(j, null, 1)], { type: "application/json" }));
+  a.download = `נושאים-פתוחים-${todayStr()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(`יוצאו ${issues.length} נושאים פתוחים ✓`);
+}
+function mtuPick() {
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".json,application/json";
+  inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; let J; try { J = JSON.parse(await f.text()); } catch (e) { return alertModal("הקובץ אינו JSON תקין."); }
+    if (J?.type !== MTU_TYPE) return alertModal(J?.data && J?.meta ? "זה קובץ גיבוי מלא. לטעינת גיבוי: הגדרות ← נתונים וגיבוי." : "זה לא קובץ עדכוני דיון."); mtuReview(J, f.name); };
+  inp.click();
+}
+const mtuIss = u => (u.id && RAW.issues?.[u.id] ? { id: u.id, ...RAW.issues[u.id] } : null) || list("issues").find(i => u.code && i.code === u.code) || null;
+const mtuCid = v => { if (!v) return ""; if (RAW.contractors?.[v]) return v; const n = qnNorm(v); return Object.entries(RAW.contractors || {}).find(([, c]) => qnNorm(c.name) === n || qnNorm(c.name).includes(n))?.[0] || ""; };
+function mtuPlan(J) {   // מה ייעשה בפועל מול הנתונים של עכשיו (כולל מה כבר נטען / לא נמצא)
+  const M = J.meeting || {}, ex = M.importId ? mtgList().find(m => m.importId === M.importId) : null, mid = ex?.id || "";
+  const done = (i, t) => mid && Object.values(i.history || {}).some(h => h.mtg === mid && h.text === t);
+  const U = (J.updates || []).map((u, k) => { const i = mtuIss(u); return { k: "u" + k, u, i, skip: !i ? "הנושא לא נמצא" : done(i, u.text) ? "כבר נטען" : "" }; });
+  const N = (J.new || []).map((n, k) => { const dup = n.key && list("issues").find(i => i.impKey === n.key); return { k: "n" + k, n, skip: dup ? `כבר נפתח (${dup.code})` : "" }; });
+  const Dd = (J.decisions || []).map((t, k) => { const text = typeof t === "string" ? t : t.text; return { k: "d" + k, text, skip: ex && Object.values(ex.dec || {}).some(x => x.text === text) ? "כבר נרשמה" : "" }; });
+  const I = (J.items || []).map((x, k) => { const it = RAW.items?.[x.id] ? { id: x.id, ...RAW.items[x.id] } : null; return { k: "i" + k, x, it, skip: !it ? "הפריט לא נמצא" : it.status === x.status ? "כבר בסטטוס הזה" : "" }; });
+  return { M, ex, U, N, Dd, I };
+}
+function mtuReview(J, fname = "") {
+  const P = mtuPlan(J), M = P.M, cn = id => RAW.contractors?.[id]?.name || "כללי";
+  const cb = (r, on = true) => `<input type="checkbox" class="mtu-c" data-k="${r.k}" ${r.skip ? "disabled" : on ? "checked" : ""}>`;
+  const sk = r => r.skip ? ` <span class="pill">${esc(r.skip)}</span>` : "";
+  const stTxt = (a, b) => b && a !== b ? ` <span class="pill warn">${esc(a || "—")} ← ${esc(b)}</span>` : "";
+  const sec = (t, rows, body) => rows.length ? `<h3 style="margin:14px 0 6px">${t} <small class="muted">(${rows.filter(r => !r.skip).length})</small></h3><div class="mtu-l">${body}</div>` : "";
+  const html = `<h2 style="margin-top:0">📥 עדכוני דיון — ${esc(M.title || "דיון")} ${fmtD(M.date || "")}</h2>
+    <p class="small muted" style="margin:0 0 6px">${esc(fname)}${M.attendees ? " · משתתפים: " + esc(M.attendees) : ""}. מה שמסומן ייכנס לנתונים הקיימים — שום דבר אחר לא משתנה. אפשר לבטל סימון לשורה שלא מתאימה.</p>
+    ${P.ex ? `<div class="banner"><b>הקובץ הזה כבר נטען פעם</b><span>מה שכבר נכנס מסומן ולא ייכנס שוב.</span></div>` : ""}
+    <div style="max-height:62vh;overflow:auto;padding-inline-end:4px">
+    ${sec("🔄 עדכונים לנושאים קיימים", P.U, P.U.map(r => `<label class="mtu-r">${cb(r)}<div><b dir="ltr">${esc(r.i?.code || r.u.code || "")}</b> ${esc(r.i?.title || "")} <small class="muted">· ${esc(cn(r.i?.contractorId))}</small>${stTxt(r.i?.status, r.u.status)}${sk(r)}<div class="small">${esc(r.u.text)}</div></div></label>`).join(""))}
+    ${sec("🆕 נושאים חדשים", P.N, P.N.map(r => `<label class="mtu-r">${cb(r)}<div><b>${esc(r.n.title)}</b> <small class="muted">· ${esc(cn(mtuCid(r.n.contractor)))}${r.n.owner ? " · 👤 " + esc(r.n.owner) : ""}${r.n.due ? " · 📅 " + fmtD(r.n.due) : ""}${r.n.kdFrom ? " · ק.ד. " + esc(r.n.kdFrom) : ""}${r.n.priority && r.n.priority !== "בינוני" ? " · " + esc(r.n.priority) : ""}</small>${sk(r)}${r.n.note ? `<div class="small">${esc(r.n.note)}</div>` : ""}</div></label>`).join(""))}
+    ${sec("⚖️ החלטות", P.Dd, P.Dd.map(r => `<label class="mtu-r">${cb(r)}<div>${esc(r.text)}${sk(r)}</div></label>`).join(""))}
+    ${sec("📍 עדכון פריטים", P.I, P.I.map(r => `<label class="mtu-r">${cb(r)}<div><b>${esc(r.it?.name || r.x.label || r.x.id)}</b>${stTxt(r.it?.status, r.x.status)}${sk(r)}${r.x.note ? `<div class="small">${esc(r.x.note)}</div>` : ""}</div></label>`).join(""))}
+    </div>
+    <div class="row" style="gap:8px;margin-top:12px"><button class="btn" id="mtuGo">החלת המסומנים</button><button class="btn ghost" id="mtuAll">סימון / ביטול הכל</button><span class="spacer"></span><button class="btn ghost" id="mtuNo">ביטול</button></div>`;
+  modal(html, (m, close) => {
+    m.querySelector(".card").style.maxWidth = "900px";
+    m.querySelector("#mtuNo").onclick = close;
+    m.querySelector("#mtuAll").onclick = () => { const C = [...m.querySelectorAll(".mtu-c:not(:disabled)")], on = C.some(c => !c.checked); C.forEach(c => c.checked = on); };
+    m.querySelector("#mtuGo").onclick = async e => { const on = new Set([...m.querySelectorAll(".mtu-c:checked")].map(c => c.dataset.k)); if (!on.size) return toast("לא סומן כלום");
+      e.target.disabled = true; e.target.textContent = "מעדכן…"; try { const r = await mtuApply(J, P, on); close(); toast(`נכנסו ${r.n} שינויים ✓`); if (r.mid) { ui.page = "disc:" + r.mid; location.hash = ui.page; render(); scrollTo(0, 0); } }
+      catch (err) { console.error(err); e.target.disabled = false; e.target.textContent = "החלת המסומנים"; alertModal("העדכון נעצר באמצע: " + (err?.message || err) + ". אפשר לטעון את הקובץ שוב — מה שכבר נכנס לא ייכנס פעמיים."); } };
+  });
+}
+async function mtuApply(J, P, on) {
+  const M = P.M, D0 = M.date || todayStr(), who = tkWho(), now = new Date().toISOString(); let n = 0;
+  let mid = P.ex?.id || "";
+  if (!mid) mid = await api.add("mtgs", { v: 2, type: M.type || "ישיבה שבועית", contractorId: mtuCid(M.contractor), title: M.title || "דיון", attendees: M.attendees || "", date: D0, by: who, open: M.open !== false, createdAt: now, dec: {}, importId: M.importId || newId(), importSrc: J.source || "" });
+  if (!mid) throw new Error("לא ניתן לפתוח דיון (אין הרשאת כתיבה?)");
+  const src = { id: mid, t: M.title || "דיון", d: D0 };
+  for (const r of P.U) { if (r.skip || !on.has(r.k)) continue; const x = RAW.issues?.[r.i.id] || r.i, u = r.u, H = { ...(x.history || {}) }, p = {};
+    H[newId()] = { date: D0, text: u.text, by: who, mtg: mid };
+    if (u.status && u.status !== x.status) { if (u.status === "סגור") p.closedAt = D0; else if (x.status === "סגור") { p.closedAt = null; H[newId()] = { date: D0, text: "נפתח מחדש", by: who, mtg: mid }; } p.status = u.status; }
+    for (const f of ["owner", "due", "priority"]) if (u[f]) p[f] = u[f];
+    Object.assign(p, { history: H, last: u.text, updated: D0 > (x.updated || "") ? D0 : x.updated || D0, notMentioned: null, discussed: D0, discMtg: mid });
+    await api.update("issues", r.i.id, p); n++; }
+  for (const r of P.N) { if (r.skip || !on.has(r.k)) continue; const x = r.n;
+    const links = Object.fromEntries((x.links || []).filter(l => RAW.items?.[l]).map(l => ["i:" + l, true]));
+    await wCreate({ title: x.title, contractorId: mtuCid(x.contractor), owner: x.owner || "", due: x.due || "", priority: x.priority || "בינוני", category: x.category || "אחר", kdFrom: x.kdFrom || "", kdTo: x.kdTo || "", links, src, impKey: x.key || "" }, x.note || ""); n++; }
+  const decs = P.Dd.filter(r => !r.skip && on.has(r.k));
+  if (decs.length) { const cur = { ...(RAW.mtgs?.[mid]?.dec || {}) }; decs.forEach((r, k) => cur[newId() + k] = { text: r.text, at: new Date(Date.now() + k).toISOString() }); await api.update("mtgs", mid, { dec: cur }); n += decs.length; }
+  for (const r of P.I) { if (r.skip || !on.has(r.k)) continue; const it = RAW.items[r.it.id], p = { status: r.x.status };
+    if (r.x.status === "הושלם" && !it.doneDate) p.doneDate = r.x.doneDate || D0;
+    if (r.x.note) p.note = [it.note, r.x.note].filter(Boolean).join("\n");
+    await api.update("items", r.it.id, p); n++; }
+  return { n, mid };
+}
 /* ---------- פתק מהיר: "מי — מה — עד מתי". קוד נושא = עדכון. "הוחלט:" = החלטה (בתוך דיון) ---------- */
 const qnNorm = t => String(t || "").replace(/["״׳'`.]/g, "").replace(/\s+/g, " ").trim();
 const QN_W = "(?:^|[^\\u05D0-\\u05EAA-Za-z0-9])", QN_E = "(?=$|[^\\u05D0-\\u05EAA-Za-z0-9])";
@@ -4255,7 +4332,7 @@ function pageWork(d) {
     body = `<div class="card"><h2 style="margin-top:0">נסגרו לאחרונה <span class="muted small">(${C.length})</span></h2>${C.length ? `<div class="tablewrap"><table class="sheet"><thead><tr><th>קוד</th><th>נושא</th><th>קבלן</th><th>מי טיפל</th><th>נסגר</th><th>עדכון אחרון</th><th></th></tr></thead><tbody>${C.map(i => `<tr><td dir="ltr"><b>${esc(i.code || "")}</b></td><td><a href="#" data-act="wEdit" data-id="${i.id}">${esc(i.title || "")}</a></td><td>${esc(RAW.contractors?.[i.contractorId]?.name || "כללי")}</td><td>${esc(i.owner || "")}</td><td>${fmtD(i.closedAt || i.updated)}</td><td class="small">${esc(i.last || "")}</td><td>${isViewer() ? "" : `<button class="btn ghost sm" data-act="wReopen" data-id="${i.id}">פתיחה מחדש</button>`}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">אין</p>`}</div>`; }
   const tabB = (k, l, n) => `<button class="w-tb ${tab === k ? "on" : ""}" data-act="wTab" data-id="${k}">${l}${n != null ? ` <small>${n}</small>` : ""}</button>`;
   return `<div class="ch-banner" style="--cc:#34557a"><div><h1>נושאים ומשימות</h1><span>כל מה שפתוח מול הקבלנים, הרשויות והצוות — במקום אחד. נושא שקשור לשער / מעביר / הזמנה מופיע גם שם.</span></div>
-    <div class="row" style="gap:6px"><button class="btn gp-btn" data-act="wGap">📋 מצע לדיון / פערים</button>${isViewer() ? "" : `<button class="btn" data-act="wNewDisc">+ דיון חדש</button><button class="btn" data-act="wWeekly">🗓 ישיבה שבועית</button><button class="btn ghost" data-act="wNew">+ נושא</button>`}</div></div>
+    <div class="row" style="gap:6px"><button class="btn gp-btn" data-act="wGap">📋 מצע לדיון / פערים</button>${isViewer() ? "" : `<button class="btn" data-act="wNewDisc">+ דיון חדש</button><button class="btn" data-act="wWeekly">🗓 ישיבה שבועית</button><button class="btn ghost" data-act="wNew">+ נושא</button><button class="btn ghost" data-act="wMtuLoad" title="קובץ עדכונים שהוכן מסיכום ישיבה — מסך אישור, ואז נכנס לנתונים הקיימים">📥 עדכוני דיון מקובץ</button>${isMgr() ? `<button class="btn ghost" data-act="wMtuExport" title="רשימת הנושאים הפתוחים והפריטים — להכנת קובץ עדכונים">📤 ייצוא נושאים פתוחים</button>` : ""}`}</div></div>
     ${oldT && isMgr() ? `<div class="banner"><b>${oldT} משימות מהמבנה הקודם עוד לא אוחדו לנושאים</b><span>לחיצה מורידה גיבוי ואז מעבירה כל משימה לנושא שלה (או פותחת נושא) — עם המטפל, היעד, החשיבות וכל העדכונים.</span><button class="btn sm" data-act="wMigrate">איחוד עכשיו</button></div>` : ""}
     ${unseen && isMgr() ? `<div class="banner w-ub"><b><span class="w-dot"></span>${unseen} עדכונים של הצוות שעוד לא ראית</b><span class="spacer"></span><button class="btn ghost sm" data-act="wUnseenOnly">להציג רק אותם</button><button class="btn ghost sm" data-act="wSeenAll">סימון הכל כנקרא</button></div>` : ""}
     ${isViewer() ? "" : qnLine()}
@@ -4416,6 +4493,8 @@ async function wClick(act, b) {
   else if (act === "wUnseenOnly") { wf().unseen = true; ui.wtab = "all"; render(); }
   else if (act === "wSeenAll") { const ids = list("issues").filter(i => i.unseen).map(i => i.id); if (ids.length) await bulkPatch("issues", ids, { unseen: null }); toast("סומן כנקרא ✓"); }
   else if (act === "wNewDisc") wDiscNew();
+  else if (act === "wMtuLoad") mtuPick();
+  else if (act === "wMtuExport") mtuExport();
   else if (act === "wGap") gapModal(ui.gapLast);
   else if (act === "wWeekly") { const m = mtgList().find(x => isV2(x) && x.open && x.type === "ישיבה שבועית");
     const mid = m?.id || await api.add("mtgs", { v: 2, type: "ישיבה שבועית", contractorId: "", title: "ישיבה שבועית", attendees: teamNames().join(", "), date: todayStr(), by: tkWho(), open: true, createdAt: new Date().toISOString(), dec: {} });
