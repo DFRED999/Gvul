@@ -1407,13 +1407,13 @@ function sectorMap(d, c) {
     </div>${axis}</div>`;
 }
 function pageMreport(d) {
-  const asOf = ui.repDate || todayStr(), from = addDays(asOf, -7), mains = d.contractors.filter(isMain), sp = d.contractors.filter(c => !isMain(c));
+  const asOf = ui.repDate || todayStr(), PRD = deckPer(ui.deckPer || 7, asOf), from = PRD.from, mains = d.contractors.filter(isMain), sp = d.contractors.filter(c => !isMain(c));
   const pend = d.progress.filter(p => p.review === "לבדיקה"), mg = d.issues.filter(i => i.mgmt && i.status !== "סגור");
   const det = sp.flatMap(c => [...new Set(d.items.filter(i => i.contractorId === c.id && i.status !== "מבוטל").map(i => i.kind || "אחר"))].map(k => ({ c, k })))
     .filter(({ c, k }) => !["שערים", "תט״ז", "חדר טרפו", "פינוי מוקשים"].includes(k) && d.items.some(i => i.contractorId === c.id && (i.kind || "אחר") === k && ["הושלם", "בביצוע", "HOLD"].includes(i.status)));
   const nPairs = (d.items.some(i => i.kind === "שערים" && i.status !== "מבוטל") ? 1 : 0) + (d.items.some(i => ["תט״ז", "חדר טרפו"].includes(i.kind) && i.status !== "מבוטל") ? 1 : 0) + (d.items.some(i => i.kind === "ארון שקד" && i.status !== "מבוטל") ? 1 : 0);
-  const slides = [["סיכום", "אריחי ביצוע, השבוע והחודש · טבלת קבלנים לפי גזרה", 1, "#2f7d4f"],
-    ...mains.map(c => [c.name, "סטטוס לפי שלבים + פריסת ביצוע לפי ק.ד. (השבוע בכתום, החודש בירוק)", 2, cColor(d, c)]),
+  const slides = [["סיכום", `אריחי ביצוע, ${PRD.WT} ו${PRD.MT} · טבלת קבלנים לפי גזרה`, 1, "#2f7d4f"],
+    ...mains.map(c => [c.name, `סטטוס לפי שלבים + פריסת ביצוע לפי ק.ד. (${PRD.WT} בכתום, ${PRD.MT} בירוק)`, 2, cColor(d, c)]),
     ...(sp.length ? [["קבלנים ייעודיים", "טבלה ביחידות · שערים וניצבים · תט״זים וחדרי טרפו · ארונות שקד (סה״כ, לפי גזרה, כל הפריטים לפי מצב)" + (det.length ? " · פירוט שאר הפריטים לפי ק.ד." : ""), 1 + nPairs + (det.length ? Math.ceil(det.length / 6) : 0), "#34557a"]] : []),
     ["נושאים להחלטת הנהלה", `${mg.length} נושאים מסומנים ״להנהלה״`, Math.max(1, Math.ceil(mg.length / 6)), "#a33a2a"]];
   const total = slides.reduce((t, s) => t + s[2], 0);
@@ -1421,7 +1421,8 @@ function pageMreport(d) {
   return `<h1>דוח הנהלה</h1><p class="sub">מצגת PowerPoint שבועית שנוצרת מהנתונים באתר — נפתחת ב-PowerPoint ונשלחת כקובץ.</p>
   <div class="mr-top">
     <div class="card mr-go"><label class="field">תאריך הדוח<input type="date" id="repDate" value="${esc(asOf)}" data-act="repDate"></label>
-      <div class="mr-wk">שבוע: <b>${fmtD(addDays(from, 1))} – ${fmtD(asOf)}</b> · חודש: 30 הימים שלפני</div>
+      <label class="field">תקופת השוואה<select data-act="deckPer">${DECK_PER.map(([v, l]) => `<option value="${v}" ${PRD.per === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <div class="mr-wk">${PRD.per === 7 ? "שבוע" : "תקופה"}: <b>${fmtD(addDays(from, 1))} – ${fmtD(asOf)}</b> (בכתום) · השוואה שנייה: ${esc(PRD.MT)} — ${esc(PRD.MD)} (בירוק בהיר)</div>
       <div class="mr-th">${[["color", "צבעונית", "כמו האתר — צבעי קבלנים, אריחים צבעוניים", "linear-gradient(135deg,#3d8f5f,#f0a43a 55%,#4a6d93)"], ["formal", "רשמית", "לבן וכחול כהה, סולידית — לדרג הבכיר", "linear-gradient(135deg,#ffffff 0 45%,#1f3a5f 45%)"]].map(([k, l, t, bg]) => `<button class="mr-tc ${(ui.deckTheme || "color") === k ? "on" : ""}" data-act="deckTheme" data-id="${k}"><i style="background:${bg}"></i><b>${l}</b><span>${t}</span></button>`).join("")}</div>
       <button class="btn mr-btn" data-act="mgmtDeck">הפקת מצגת הנהלה (PowerPoint)</button>
       <div class="small muted">${total} שקפים · נשמר בתיקיית ההורדות</div></div>
@@ -6810,11 +6811,24 @@ function kdDone(d, c, asOf) {
 }
 /** a פחות b (רשימות טווחים ממוזגות) */
 function ivMinus(a, b) { const out = []; for (const [x, y] of a) { let segs = [[x, y]]; for (const [p, q] of b) segs = segs.flatMap(([u, v]) => q <= u || p >= v ? [[u, v]] : [...(p > u ? [[u, p]] : []), ...(q < v ? [[q, v]] : [])]); out.push(...segs.filter(([u, v]) => v - u > 0.02)); } return out; }
-async function mgmtDeck(asOf, theme = "color") {
+/** תקופת ההשוואה במצגת ההנהלה: ימים → תוויות. ההשוואה השנייה (ירוק בהיר): חודש לתקופות קצרות, 3 חודשים לחודש, מתחילת המעקב ל־3 חודשים */
+const DECK_PER = [[7, "שבוע"], [14, "שבועיים"], [21, "3 שבועות"], [28, "חודש"], [91, "3 חודשים"]];
+function deckPer(per, asOf) {
+  per = DECK_PER.some(x => x[0] === per) ? per : 7;
+  const W = { 7: ["השבוע", "השבוע", "בשבוע האחרון"], 14: ["בשבועיים", "שבועיים", "בשבועיים האחרונים"], 21: ["ב־3 שבועות", "3 שבועות", "ב־3 השבועות האחרונים"], 28: ["בחודש", "חודש", "בחודש האחרון"], 91: ["ב־3 חודשים", "3 חודשים", "ב־3 החודשים האחרונים"] }[per];
+  const ts = trackStart(), from = addDays(asOf, -per);
+  const M = per <= 21 ? { mFrom: addDays(asOf, -30), L: "החודש", T: "החודש", B: "בחודש", LL: "בחודש האחרון", D: "ב-30 הימים האחרונים" }
+    : per === 28 ? { mFrom: addDays(asOf, -91), L: "ב־3 חודשים", T: "3 חודשים", B: "ב־3 חודשים", LL: "ב־3 החודשים האחרונים", D: "ב-91 הימים האחרונים" }
+    : ts && ts < from ? { mFrom: addDays(ts, -1), L: "מתחילת המעקב", T: "מתחילת המעקב", B: "מתחילת המעקב", LL: "מתחילת המעקב", D: `מאז ${fmtD(ts)}` }
+    : { mFrom: "1900-01-01", L: "בסה״כ", T: "סה״כ", B: "לפני התקופה", LL: "לפני התקופה", D: "כל הביצוע עד תחילת התקופה" };   // המעקב התחיל בתוך התקופה — ההשוואה השנייה = הכל
+  return { per, from, WL: W[0], WT: W[1], WLL: W[2], WD: `ב-${per} הימים האחרונים`, ...M, ML: M.L, MT: M.T, MB: M.B, MLL: M.LL, MD: M.D,
+    rangeT: `${per === 7 ? "שבוע" : "תקופה"} ${fmtD(addDays(from, 1))} – ${fmtD(asOf)}` };
+}
+async function mgmtDeck(asOf, theme = "color", per = 7) {
   await loadPptx();
   const FM = theme === "formal";   // רשמית: לבן + כחול כהה, בלי צללים, צבע אחד להדגשה
-  const d = D(), from = addDays(asOf, -7), mFrom = addDays(asOf, -30), inWeek = s => s && s > from && s <= asOf, inMonth = s => s && s > mFrom && s <= asOf;
-  const P = new PptxGenJS(); P.layout = "LAYOUT_WIDE"; P.rtlMode = true; P.title = "סטטוס שבועי — מכשול מזרחי";
+  const d = D(), PR0 = deckPer(per, asOf), from = PR0.from, mFrom = PR0.mFrom, { WL, WT, WLL, WD, ML, MT, MB, MLL, MD } = PR0, inWeek = s => s && s > from && s <= asOf, inMonth = s => s && s > mFrom && s <= asOf;
+  const P = new PptxGenJS(); P.layout = "LAYOUT_WIDE"; P.rtlMode = true; P.title = per === 7 ? "סטטוס שבועי — מכשול מזרחי" : `סטטוס ${WT} — מכשול מזרחי`;
   const C_OLD = FM ? "1F3A5F" : "2F7D4F", C_MON = FM ? "9DB0C8" : "8FD19E", C_WK = FM ? "C08A2B" : "F39C12", C_IP = FM ? "DCE3EC" : "F7DC6F", C_HOLD = FM ? "8B2E2E" : "C0392B";   // ירוק כהה = לפני החודש · ירוק בהיר = בחודש האחרון · כתום = בשבוע האחרון
   const F = "Arial", INK = "1F2A24", MUT = "6B7064", ACC = "2F6B4F", HEAD = FM ? "E7EBF0" : "DBE8F1", SUB = "EEF3EA", W = 13.33, LANG = "he-IL";
   const RLM = "‏", m0 = v => Math.round(v * 1000).toLocaleString("he-IL");
@@ -6822,8 +6836,8 @@ async function mgmtDeck(asOf, theme = "color") {
   const pc = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
   const sgn = v => v > 0.0005 ? `+${m0(v)}` : "—";
   const of = (a, b) => `${a}${RLM} מתוך${RLM} ${b}`;                                   // "4,618 מתוך 15,570" — בלי שהרווח ייבלע
-  const wk = v => v > 0.0005 ? `השבוע +${m0(v)}${RLM} מ׳` : "ללא שינוי השבוע";
-  const wkmo = (w, m) => `${wk(w)} · ${m > 0.0005 ? `החודש +${m0(m)}${RLM} מ׳` : "ללא שינוי החודש"}`;
+  const wk = v => v > 0.0005 ? `${WL} +${m0(v)}${RLM} מ׳` : `ללא שינוי ${WL}`;
+  const wkmo = (w, m) => `${wk(w)} · ${m > 0.0005 ? `${ML} +${m0(m)}${RLM} מ׳` : `ללא שינוי ${ML}`}`;
   const kd1 = k => String(Math.round(k));   // ק.ד. תמיד מספר שלם
   const NZ = t => typeof t === "string" ? t.replace(/מחסומים/g, "ניצבים").replace(/מחסום/g, "ניצב") : t;   // במצגת: "ניצבים" במקום "מחסומים"
   const T = (sl, text, o) => sl.addText(Array.isArray(text) ? text.map(r => ({ ...r, text: NZ(r.text), options: { rtlMode: true, lang: LANG, align: o?.align || "right", ...(r.options || {}) } })) : NZ(text),
@@ -6853,7 +6867,7 @@ async function mgmtDeck(asOf, theme = "color") {
       T(sl, sub, { x: left, y: 0.66, w: W - 0.4 - left, h: 0.32, fontSize: 12, color: "5A6472", fit: "shrink" });
       sl.addShape(P.ShapeType.line, { x: 0.4, y: 1.04, w: W - 0.8, h: 0, line: { color: NAVY, width: 1.75 } });
       sl.addShape(P.ShapeType.line, { x: 0.4, y: 7.04, w: W - 0.8, h: 0, line: { color: "C9D1DB", width: 0.75 } });
-      T(sl, `שבוע ${fmtD(addDays(from, 1))} – ${fmtD(asOf)} · ב.ד. אטלס`, { x: 0.4, y: 7.1, w: 5, h: 0.28, fontSize: 9, color: MUT, align: "left" }); return; }
+      T(sl, `${PR0.rangeT} · ב.ד. אטלס`, { x: 0.4, y: 7.1, w: 5, h: 0.28, fontSize: 9, color: MUT, align: "left" }); return; }
     sl.addShape(P.ShapeType.roundRect, { x: 0.3, y: 0.18, w: W - 0.6, h: 0.86, fill: { color: col }, line: { color: col }, rectRadius: 0.12, shadow: SHo() });
     sl.addShape(P.ShapeType.roundRect, { x: W - 4.6, y: 0.18, w: 4.3, h: 0.86, fill: { color: "FFFFFF", transparency: 88 }, line: { color: col, transparency: 100 }, rectRadius: 0.12 });
     let left = 0.5;
@@ -6861,7 +6875,7 @@ async function mgmtDeck(asOf, theme = "color") {
     if (o.c && putLogo(sl, o.c, left, 0.29, 1.75, 0.64)) left += 1.9;
     T(sl, title, { x: left, y: 0.2, w: W - 0.5 - left, h: 0.5, fontSize: 24, bold: true, color: "FFFFFF", valign: "middle", fit: "shrink" });
     T(sl, sub, { x: left, y: 0.66, w: W - 0.5 - left, h: 0.32, fontSize: 12, color: mix(col, "FFFFFF", 0.85), fit: "shrink" });
-    T(sl, `שבוע ${fmtD(addDays(from, 1))} – ${fmtD(asOf)} · ב.ד. אטלס`, { x: 0.4, y: 7.1, w: 5, h: 0.28, fontSize: 9, color: MUT, align: "left" }); };
+    T(sl, `${PR0.rangeT} · ב.ד. אטלס`, { x: 0.4, y: 7.1, w: 5, h: 0.28, fontSize: 9, color: MUT, align: "left" }); };
   /** אריח: white / orange / green / blue / red */
   const STY = { white: ["FFFFFF", MUT, INK, MUT], orange: ["E08A1E", "FFF1DF", "FFFFFF", "FFF1DF"], green: ["2F7D4F", "DDF0E3", "FFFFFF", "DDF0E3"], blue: ["3B5878", "DCE6F1", "FFFFFF", "DCE6F1"], red: ["A6412A", "F7DDD5", "FFFFFF", "F7DDD5"] };
   const tile = (sl, x, y, w, h, label, big, small, sty = "white", bigCol) => { if (FM) { bigCol = sty === "orange" ? GOLD : sty === "red" ? "8B2E2E" : NAVY; sty = "white"; } const [f, lc, bc, sc] = STY[sty];
@@ -6893,13 +6907,13 @@ async function mgmtDeck(asOf, theme = "color") {
   const M0 = v => Math.round(v).toLocaleString("he-IL");
 
   // 1. סיכום — אריחים + כרטיס לכל קבלן (כמו מסך הסקירה באתר)
-  { const sl = P.addSlide(); header(sl, "מכשול מזרחי — סטטוס שבועי", `נכון לתאריך ${fmtD(asOf)}`);
+  { const sl = P.addSlide(); header(sl, per === 7 ? "מכשול מזרחי — סטטוס שבועי" : `מכשול מזרחי — סטטוס · ${WT} אחרונים`.replace("חודש אחרונים", "חודש אחרון"), `נכון לתאריך ${fmtD(asOf)}${per === 7 ? "" : " · " + PR0.rangeT}`);
     const kmAll = snaps.reduce((t, s) => t + s.now.km, 0), done = snaps.reduce((t, s) => t + dnOf(s.now), 0), donePrev = snaps.reduce((t, s) => t + dnOf(s.prev), 0), doneMon = snaps.reduce((t, s) => t + dnOf(s.mon), 0);
     const openAll = d.issues.filter(i => i.status !== "סגור"), gap = 0.18, kw = (W - 0.6 - 3 * gap) / 4, kx = i => W - 0.3 - (i + 1) * kw - i * gap;
     const fSt = snaps.reduce((t, s) => t + s.fz.stand, 0), fLen = snaps.reduce((t, s) => t + s.fz.len, 0), fWk = fSt - snaps.reduce((t, s) => t + s.fzW.stand, 0), fMo = fSt - snaps.reduce((t, s) => t + s.fzM.stand, 0);
     tile(sl, kx(0), 1.22, kw, 1.2, "גדר עומדת — כל הפרויקט", `${M0(fSt)}${RLM} מ׳`, `מתוך ${M0(fLen)}${RLM} מ׳ · יסוד ${M0(snaps.reduce((t, s) => t + s.fz.found, 0))} · גמורה ${M0(snaps.reduce((t, s) => t + s.fz.done, 0))}`, "green");
-    tile(sl, kx(1), 1.22, kw, 1.2, "גדר — התקדמות השבוע", fWk > 0.5 ? `+${M0(fWk)}${RLM} מ׳` : "—", fMo > 0.5 ? `החודש +${M0(fMo)}${RLM} מ׳` : "ללא גדר חדשה החודש", "orange");
-    tile(sl, kx(2), 1.22, kw, 1.2, "נושאים פתוחים", String(openAll.length), `HOLD: ${openAll.filter(i => i.status === "HOLD").length} · עודכנו השבוע: ${openAll.filter(i => inWeek(i.updated)).length}`, "blue");
+    tile(sl, kx(1), 1.22, kw, 1.2, `גדר — התקדמות ${per === 7 ? "השבוע" : WT}`, fWk > 0.5 ? `+${M0(fWk)}${RLM} מ׳` : "—", fMo > 0.5 ? `${ML} +${M0(fMo)}${RLM} מ׳` : `ללא גדר חדשה ${ML}`, "orange");
+    tile(sl, kx(2), 1.22, kw, 1.2, "נושאים פתוחים", String(openAll.length), `HOLD: ${openAll.filter(i => i.status === "HOLD").length} · עודכנו ${WL}: ${openAll.filter(i => inWeek(i.updated)).length}`, "blue");
     tile(sl, kx(3), 1.22, kw, 1.2, "נושאים להחלטת הנהלה", String(urgent.length), urgent.length ? "פירוט בשקפים האחרונים" : "אין נושאים מסומנים", "red");
     const n = snaps.length, cw = (W - 0.6 - (n - 1) * gap) / n, cy = 2.62, ch = 4.3;
     snaps.forEach((s, i) => { const c = s.c, col = CC(c), x = W - 0.3 - (i + 1) * cw - i * gap, dn = s.fz.stand, w = dn - s.fzW.stand, mo = dn - s.fzM.stand;
@@ -6914,8 +6928,8 @@ async function mgmtDeck(asOf, theme = "color") {
       const tx = x + 0.12, tw = cw - 1.42;
       T(sl, [{ text: M0(dn), options: { fontSize: 22, bold: true, color: col } }, { text: `${RLM} מ׳ גדר עומדת`, options: { fontSize: 10, color: MUT } }], { x: tx, y: cy + 0.94, w: tw, h: 0.42, margin: 0, valign: "middle", fit: "shrink" });
       T(sl, `מתוך ${M0(s.fz.len)}${RLM} מ׳ · יסוד ${M0(s.fz.found)}`, { x: tx, y: cy + 1.34, w: tw, h: 0.24, fontSize: 9.5, color: MUT, margin: 0, fit: "shrink" });
-      T(sl, w > 0.5 ? `השבוע +${M0(w)}${RLM} מ׳` : "ללא גדר חדשה השבוע", { x: tx, y: cy + 1.6, w: tw, h: 0.26, fontSize: w > 0.5 ? 12 : 9.5, bold: w > 0.5, color: w > 0.5 ? ORG : MUT, margin: 0 });
-      T(sl, mo > 0.5 ? `החודש +${M0(mo)}${RLM} מ׳` : "ללא גדר חדשה החודש", { x: tx, y: cy + 1.86, w: tw, h: 0.24, fontSize: 9.5, color: mo > 0.5 ? GRN : MUT, margin: 0 });
+      T(sl, w > 0.5 ? `${WL} +${M0(w)}${RLM} מ׳` : `ללא גדר חדשה ${WL}`, { x: tx, y: cy + 1.6, w: tw, h: 0.26, fontSize: w > 0.5 ? 12 : 9.5, bold: w > 0.5, color: w > 0.5 ? ORG : MUT, margin: 0 });
+      T(sl, mo > 0.5 ? `${ML} +${M0(mo)}${RLM} מ׳` : `ללא גדר חדשה ${ML}`, { x: tx, y: cy + 1.86, w: tw, h: 0.24, fontSize: 9.5, color: mo > 0.5 ? GRN : MUT, margin: 0 });
       T(sl, [{ text: `${o.length} נושאים פתוחים`, options: { fontSize: 9.5, color: INK } }, ...(hold ? [{ text: ` · ${hold} HOLD`, options: { fontSize: 9.5, bold: true, color: "B5541C" } }] : [])], { x: x + 0.12, y: cy + 2.16, w: cw - 0.24, h: 0.24, margin: 0 });
       // אבני דרך — עמודות קטנות
       sl.addShape(P.ShapeType.line, { x: x + 0.12, y: cy + 2.47, w: cw - 0.24, h: 0, line: { color: LINE, width: 0.75 } });
@@ -6927,7 +6941,7 @@ async function mgmtDeck(asOf, theme = "color") {
         T(sl, G.name, { x: gx - 0.02, y: by + bh + 0.04, w: bw + 0.04, h: 0.4, fontSize: 7, color: MUT, align: "center", valign: "top", margin: 0, fit: "shrink" }); }); });
     const secs = [...new Set(mains.map(c => c.sector).filter(Boolean))];
     T(sl, secs.map(sec => { const ss = snaps.filter(s => s.c.sector === sec), km = ss.reduce((t, s) => t + s.fz.len, 0), dn = ss.reduce((t, s) => t + s.fz.stand, 0), dp = ss.reduce((t, s) => t + s.fzW.stand, 0);
-      return `${sec} — גדר: ${M0(dn)}${RLM} מתוך${RLM} ${M0(km)}${RLM} מ׳${dn - dp > 0.5 ? ` · השבוע +${M0(dn - dp)}` : ""}`; }).join("     |     "), { x: 5.4, y: 7.06, w: W - 5.7, h: 0.3, fontSize: 10, color: INK, bold: true });
+      return `${sec} — גדר: ${M0(dn)}${RLM} מתוך${RLM} ${M0(km)}${RLM} מ׳${dn - dp > 0.5 ? ` · ${WL} +${M0(dn - dp)}` : ""}`; }).join("     |     "), { x: 5.4, y: 7.06, w: W - 5.7, h: 0.3, fontSize: 10, color: INK, bold: true });
   }
   // 2. לכל קבלן ראשי: שקף סטטוס + שקף פריסה לפי ק.ד.
   for (const s of snaps) { const c = s.c;
@@ -6938,11 +6952,11 @@ async function mgmtDeck(asOf, theme = "color") {
       const gap = 0.15, tw = (W - 0.6 - 5 * gap) / 6, tx = k => W - 0.3 - (k + 1) * tw - k * gap, ty = 1.2, th = 1.0;
       const fw = s.fz.stand - s.fzW.stand, fm = s.fz.stand - s.fzM.stand;
       tile(sl, tx(0), ty, tw, th, "גדר עומדת", `${M0(s.fz.stand)}${RLM} מ׳`, `מתוך ${M0(s.fz.len)}${RLM} מ׳ · יסוד ${M0(s.fz.found)} · גמורה ${M0(s.fz.done)}`, "white", col);
-      tile(sl, tx(1), ty, tw, th, "גדר — השבוע", fw > 0.5 ? `+${M0(fw)}${RLM} מ׳` : "—", fw > 0.5 ? "ב-7 הימים האחרונים" : "ללא גדר חדשה השבוע", "orange");
-      tile(sl, tx(2), ty, tw, th, "גדר — החודש", fm > 0.5 ? `+${M0(fm)}${RLM} מ׳` : "—", fm > 0.5 ? "ב-30 הימים האחרונים" : "ללא גדר חדשה החודש", "white", GRN);
-      tile(sl, tx(3), ty, tw, th, "נושאים פתוחים", String(open.length), `HOLD: ${hold} · נסגרו השבוע: ${iss.filter(i => i.status === "סגור" && inWeek(i.updated)).length}`, "blue");
+      tile(sl, tx(1), ty, tw, th, `גדר — ${WT}`, fw > 0.5 ? `+${M0(fw)}${RLM} מ׳` : "—", fw > 0.5 ? WD : `ללא גדר חדשה ${WL}`, "orange");
+      tile(sl, tx(2), ty, tw, th, `גדר — ${MT}`, fm > 0.5 ? `+${M0(fm)}${RLM} מ׳` : "—", fm > 0.5 ? MD : `ללא גדר חדשה ${ML}`, "white", GRN);
+      tile(sl, tx(3), ty, tw, th, "נושאים פתוחים", String(open.length), `HOLD: ${hold} · נסגרו ${WL}: ${iss.filter(i => i.status === "סגור" && inWeek(i.updated)).length}`, "blue");
       tile(sl, tx(4), ty, tw, th, "להחלטת הנהלה", String(mg), mg ? "פירוט בשקפים האחרונים" : "אין נושאים מסומנים", mg ? "red" : "white");
-      tile(sl, tx(5), ty, tw, th, "תוכניות שנמסרו השבוע", String(dl.length), dl.slice(0, 2).map(x => `${x.kind || ""} ${kd1(kdNum(x.kdFrom) ?? 0)}–${kd1(kdNum(x.kdTo) ?? 0)}`).join(" · ") || "—");
+      tile(sl, tx(5), ty, tw, th, `תוכניות שנמסרו ${WL}`, String(dl.length), dl.slice(0, 2).map(x => `${x.kind || ""} ${kd1(kdNum(x.kdFrom) ?? 0)}–${kd1(kdNum(x.kdTo) ?? 0)}`).join(" · ") || "—");
       // שלבים לפי אבני דרך — מספר גדול במטרים / יחידות, פס, השבוע בכתום
       const rowsS = [], notYet = [];
       for (const g of STAGES) { const v = s.now.st[g], inf = s.now.info[g], pv = s.prev.info[g], mv = s.mon.info[g]; if (v === null && !(inf?.u && inf.done)) continue;
@@ -6955,7 +6969,7 @@ async function mgmtDeck(asOf, theme = "color") {
       let useH = true, rh = rowsS.length ? (avail - grpN * HH) / rowsS.length : 0.4; if (rh < 0.25) { useH = false; rh = avail / Math.max(1, rowsS.length); } rh = Math.min(0.42, rh);
       const C = { name: [R0 - 1.95, 1.8], big: [R0 - 3.15, 1.15], of: [R0 - 4.35, 1.15], bar: [R0 - 5.1, 0.7], wk: [R0 - 5.75, 0.62] };
       const hd = (k, t) => T(sl, t, { x: C[k][0], y: top - 0.04, w: C[k][1], h: 0.24, fontSize: 8.5, color: MUT, margin: 0, align: k === "name" ? "right" : "center" });
-      hd("name", "שלב"); hd("big", "בוצע"); hd("of", "מתוך"); hd("wk", "השבוע");
+      hd("name", "שלב"); hd("big", "בוצע"); hd("of", "מתוך"); hd("wk", WT);
       let y = top + 0.26, lastG = null;
       if (!rowsS.length) T(sl, "עוד לא נרשם ביצוע מאושר", { x: LX + 0.2, y: y + 0.3, w: LW - 0.4, h: 0.4, fontSize: 12, color: MUT, align: "center" });
       for (const r of rowsS) { const gc = (r.G ? GC(r.G) : "6B7280"), gt = (r.G ? GT(r.G) : "F1F2F3");
@@ -6974,13 +6988,13 @@ async function mgmtDeck(asOf, theme = "color") {
         y += rh; }
       if (notYet.length) T(sl, `טרם החלו: ${notYet.map(svShort).join(" · ")}`, { x: LX + 0.15, y: 6.64, w: LW - 0.3, h: 0.3, fontSize: 8.5, color: MUT, fit: "shrink" });
       // שמאל: עדכונים + חסמים בכרטיסים
-      // רק נושאים שסומנו "להנהלה" נכנסים למצגת (עדכונים השבוע + חסמים / HOLD)
+      // רק נושאים שסומנו "להנהלה" נכנסים למצגת (עדכונים ${WL} + חסמים / HOLD)
       const upd = iss.filter(i => i.mgmt).flatMap(i => Object.values(i.history || {}).filter(h => inWeek(h.date)).map(h => ({ i, h }))).sort((a, b) => String(b.h.date).localeCompare(String(a.h.date)));
       const block = open.filter(i => i.mgmt && (i.status === "HOLD" || i.category === "חסם")).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
       const bl = (arr, f) => arr.length ? arr.map(f) : [{ text: "—", options: { color: MUT } }];
       const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t, tag = i => i.code ? ` · ${i.code}` : "";
       const CX = 0.3, CW = LX - 0.3 - 0.18;
-      card(sl, CX, 2.34, CW, 2.62, "עדכונים השבוע", hx(ACC));
+      card(sl, CX, 2.34, CW, 2.62, `עדכונים ${WL}`, hx(ACC));
       T(sl, bl(upd.slice(0, 5), u => ({ text: cut(`${u.i.title} — ${u.h.text.replace(/^[^:]{0,30}:\s*/, "")}`, 120) + tag(u.i), options: { bullet: { indent: 12 }, breakLine: true } })), { x: CX + 0.12, y: 2.8, w: CW - 0.3, h: 2.1, fontSize: 10.5, paraSpaceAfter: 4, fit: "shrink" });
       card(sl, CX, 5.1, CW, 1.9, "חסמים / HOLD", "B5532C");
       T(sl, bl(block.slice(0, 4), i => ({ text: cut(`${i.title}${i.kdFrom ? ` · ק.ד. ${itemTxt(i)}` : ""} — ${i.last || ""}`, 120) + tag(i), options: { bullet: { indent: 12 }, breakLine: true } })), { x: CX + 0.12, y: 5.55, w: CW - 0.3, h: 1.4, fontSize: 10.5, paraSpaceAfter: 4, fit: "shrink" });
@@ -7021,7 +7035,7 @@ async function mgmtDeck(asOf, theme = "color") {
         box(FZ.kd.found, mix(cc, "FFFFFF", 0.7), 0); box(FZ.kd.stand, cc, bh * 0.12); box(ivMinus(mergeIvs(FZ.kd.stand), mergeIvs(s.fzW.kd.stand)), C_WK, bh * 0.12); box(FZ.kd.done, mix(cc, "000000", 0.4), bh * 0.32);
         const runs = [...FZ.runs].sort((a, b) => a.lo - b.lo).reduce((o, x) => { const L = o[o.length - 1]; if (L && x.lo <= L.hi + 0.005) { L.hi = Math.max(L.hi, x.hi); L.m += x.m; } else o.push({ ...x }); return o; }, []).sort((a, b) => kA > kB ? b.hi - a.hi : a.lo - b.lo);
         const k1d = v => String(Math.round(v * 10) / 10), fw = FZ.stand - s.fzW.stand, tf = Math.max(7, fs - 1.5);
-        T(sl, [{ text: `${M0(FZ.stand)}${RLM} מ׳`, options: { bold: true, fontSize: tf + 2, color: cc } }, ...(fw > 0.5 ? [{ text: " · ", options: { fontSize: tf } }, { text: `השבוע +${M0(fw)}`, options: { bold: true, color: "C25E00", fontSize: tf + 1 } }] : []),
+        T(sl, [{ text: `${M0(FZ.stand)}${RLM} מ׳`, options: { bold: true, fontSize: tf + 2, color: cc } }, ...(fw > 0.5 ? [{ text: " · ", options: { fontSize: tf } }, { text: `${WL} +${M0(fw)}`, options: { bold: true, color: "C25E00", fontSize: tf + 1 } }] : []),
           { text: ` · ${runs.map(x => `${kA > kB ? `${k1d(x.hi)}–${k1d(x.lo)}` : `${k1d(x.lo)}–${k1d(x.hi)}`} (${M0(x.m)})`).join(" · ")}`, options: { fontSize: tf } }], { x: 0.4, y, w: TXT, h: rhF, valign: "middle", margin: 0, fit: "shrink", color: "333B35" });
         sl.addShape(P.ShapeType.line, { x: barL, y: y + rhF - 0.02, w: barW, h: 0, line: { color: "C9CFC4", width: 0.75 } }); }
       rowsA.forEach(({ a, iv }, i) => { const y = top + i * rh, bh = rh * 0.56, by = y + (rh - bh) / 2;
@@ -7034,8 +7048,8 @@ async function mgmtDeck(asOf, theme = "color") {
         const m = exr[a.id]?.done, mw = (m || 0) - (exW[a.id] || 0), mm = (m || 0) - (exM[a.id] || 0);
         const tf = Math.max(7, fs - 1.5), wkRun = (t, s) => ({ text: t, options: { bold: true, color: "C25E00", fontSize: s } });
         T(sl, [{ text: m ? m.toLocaleString("he-IL") + RLM + " מ׳" : "", options: { fontSize: tf } },
-          ...(mw > 0 ? [{ text: " · ", options: { fontSize: tf } }, wkRun(`השבוע +${mw.toLocaleString("he-IL")}`, tf + 2)] : []),
-          { text: `${mm > 0 ? ` · החודש +${mm.toLocaleString("he-IL")}` : ""} · ${ord.join(" · ")}`, options: { fontSize: tf } }], { x: 0.4, y, w: TXT, h: rh, fontSize: Math.max(7, fs - 1.5), valign: "middle", margin: 0, fit: "shrink", color: "333B35" }); });
+          ...(mw > 0 ? [{ text: " · ", options: { fontSize: tf } }, wkRun(`${WL} +${mw.toLocaleString("he-IL")}`, tf + 2)] : []),
+          { text: `${mm > 0 ? ` · ${ML} +${mm.toLocaleString("he-IL")}` : ""} · ${ord.join(" · ")}`, options: { fontSize: tf } }], { x: 0.4, y, w: TXT, h: rh, fontSize: Math.max(7, fs - 1.5), valign: "middle", margin: 0, fit: "shrink", color: "333B35" }); });
       rowsI.forEach(({ k, its }, j) => { const rhI = rh * IKk(k), y = yI(j), dense = DENSE.has(k), dot = Math.min(0.13, rh * 1.55 * 0.3), cy = y + rhI / 2;
         T(sl, KIND_PLURAL[k] || k, { x: barR + 0.12, y, w: LAB, h: rhI, fontSize: fs, valign: "middle", margin: 0, color: FM ? NAVY : "2D6CB8", fit: "shrink" });
         sl.addShape(P.ShapeType.line, { x: barL, y: cy, w: barW, h: 0, line: { color: "D5DAD0", width: 0.75, dashType: "dash" } });
@@ -7049,9 +7063,9 @@ async function mgmtDeck(asOf, theme = "color") {
             T(sl, String(num), { x: xx - 0.25, y: up ? cy - dot / 2 - 0.17 - far : cy + dot / 2 + 0.005 + far, w: 0.5, h: 0.16, fontSize: dense ? 6 : 6.5, align: "center", valign: up ? "bottom" : "top", margin: 0, color: st === "הושלם" ? "1F5E3A" : "555B55", bold: st === "הושלם" }); } });
         const dn = its.filter(x => x.status === "הושלם").length, ip = its.filter(x => x.status === "בביצוע").length, dw = its.filter(x => x.status === "הושלם" && inWeek(x.doneDate)).length, dmn = its.filter(x => x.status === "הושלם" && inMonth(x.doneDate)).length;
         const tf2 = Math.max(7, fs - 1.5);
-        T(sl, [{ text: `${of(dn, its.length)} הושלמו`, options: { fontSize: tf2 } }, ...(dw ? [{ text: " · ", options: { fontSize: tf2 } }, { text: `השבוע +${dw}`, options: { bold: true, color: "C25E00", fontSize: tf2 + 2 } }] : []), { text: `${dmn ? ` · החודש +${dmn}` : ""}${ip ? ` · ${ip} בביצוע` : ""}${noK ? ` · ${noK} בלי ק.ד. — לא במפה` : ""}${k === "ארון שקד" ? (its.every(x => /^ארון שקד\s+\d+\s*$/.test(x.name || "")) ? " · המספר = מס׳ ארון" : its.some(x => /^ארון שקד\s+\d+\s*$/.test(x.name || "")) ? " · המספר = מס׳ ארון או ק.ד." : " · המספר = ק.ד.") : " · המספר = ק.ד."}`, options: { fontSize: tf2 } }], { x: 0.4, y, w: TXT, h: rhI, fontSize: tf2, valign: "middle", margin: 0, color: "333B35", fit: "shrink" }); });
+        T(sl, [{ text: `${of(dn, its.length)} הושלמו`, options: { fontSize: tf2 } }, ...(dw ? [{ text: " · ", options: { fontSize: tf2 } }, { text: `${WL} +${dw}`, options: { bold: true, color: "C25E00", fontSize: tf2 + 2 } }] : []), { text: `${dmn ? ` · ${ML} +${dmn}` : ""}${ip ? ` · ${ip} בביצוע` : ""}${noK ? ` · ${noK} בלי ק.ד. — לא במפה` : ""}${k === "ארון שקד" ? (its.every(x => /^ארון שקד\s+\d+\s*$/.test(x.name || "")) ? " · המספר = מס׳ ארון" : its.some(x => /^ארון שקד\s+\d+\s*$/.test(x.name || "")) ? " · המספר = מס׳ ארון או ק.ד." : " · המספר = ק.ד.") : " · המספר = ק.ד."}`, options: { fontSize: tf2 } }], { x: 0.4, y, w: TXT, h: rhI, fontSize: tf2, valign: "middle", margin: 0, color: "333B35", fit: "shrink" }); });
       // מקרא צבעים
-      [[C_WK, "בוצע בשבוע האחרון"], [C_MON, "בחודש האחרון"], [C_OLD, "לפני כן"], [C_IP, "פריט בביצוע"], [C_HOLD, "HOLD"], ["FFFFFF", "פריט טרם"]].forEach(([col, t], i) => { const x = W - 0.4 - (i + 1) * 1.75;
+      [[C_WK, `בוצע ${WLL}`], [C_MON, MLL], [C_OLD, "לפני כן"], [C_IP, "פריט בביצוע"], [C_HOLD, "HOLD"], ["FFFFFF", "פריט טרם"]].forEach(([col, t], i) => { const x = W - 0.4 - (i + 1) * 1.75;
         sl.addShape(P.ShapeType.rect, { x: x + 1.48, y: 6.86, w: 0.2, h: 0.14, fill: { color: col }, line: { color: "8A9088", width: 0.5 } });
         T(sl, t, { x, y: 6.82, w: 1.44, h: 0.22, fontSize: 8.5, color: MUT, margin: 0, valign: "middle" }); });
       T(sl, "ק.ד. מחושב מהחתכים", { x: 0.4, y: 6.82, w: 1.9, h: 0.22, fontSize: 7.5, color: MUT, margin: 0, valign: "middle" });
@@ -7076,7 +7090,7 @@ async function mgmtDeck(asOf, theme = "color") {
       tile(sl, tx(0), 1.2, tw, 1.0, "🧱 גדר עומדת", `${M0(stM)}${RLM} מ׳`, `${PC.filter(x => !x.gap).length} קטעים · גמורה ${M0(FZ.done)} מ׳`, "green");
       tile(sl, tx(1), 1.2, tw, 1.0, "אין גדר עדיין", `${M0(gM)}${RLM} מ׳`, `${PC.filter(x => x.gap).length} קטעים · מתוכם יסוד ${M0(PC.reduce((t, x) => t + x.fm, 0))} מ׳`, "white", FM ? "8B2E2E" : "A6412A");
       tile(sl, tx(2), 1.2, tw, 1.0, "אורך הגזרה (לפי חתכים)", `${M0(totL)}${RLM} מ׳`, `עומדת ${totL ? Math.round(stM / totL * 100) : 0}% מהאורך`, "white");
-      tile(sl, tx(3), 1.2, tw, 1.0, "גדר — השבוע", fw > 0.5 ? `+${M0(fw)}${RLM} מ׳` : "—", fw > 0.5 ? "בכתום על הציר" : "ללא גדר חדשה השבוע", "orange");
+      tile(sl, tx(3), 1.2, tw, 1.0, `גדר — ${WT}`, fw > 0.5 ? `+${M0(fw)}${RLM} מ׳` : "—", fw > 0.5 ? "בכתום על הציר" : `ללא גדר חדשה ${WL}`, "orange");
       // הציר
       const L0 = 0.5, R0 = W - 0.5, BW = R0 - L0, xOf = k => R0 - (k - kA) / (kB - kA) * BW, by = 2.95, bh = 0.5, GRY = "DADFD6", STC = FM ? NAVY : hx(C_OLD);
       const span = Math.abs(kB - kA), step = span > 120 ? 20 : span > 60 ? 10 : 5;
@@ -7098,7 +7112,7 @@ async function mgmtDeck(asOf, theme = "color") {
         table(sl, ["#", "ק.ד. מ–עד", "מצב", "מטרים"], part.map((x, i) => [String(k * PER + i + 1), kTx(x), x.gap ? { text: x.fm > 0.5 ? `אין גדר · יסוד ${M0(x.fm)} מ׳` : "אין גדר", o: { color: FM ? "8B2E2E" : "A6412A", bold: true } } : { text: "גדר עומדת", o: { color: STC, bold: true } }, { text: `${M0(x.m)} מ׳`, o: { bold: true } }]),
           { x: W - 0.3 - (k + 1) * cw - k * 0.3, y: 4.42, w: cw, colW: [0.4, cw * 0.32, cw - 0.4 - cw * 0.32 - cw * 0.2, cw * 0.2], maxH: 2.4, fs: 10 }); }
       if (ord.length > shown.length) T(sl, `+ עוד ${ord.length - shown.length} קטעים`, { x: 0.4, y: 6.82, w: 3, h: 0.22, fontSize: 8.5, color: MUT, margin: 0 });
-      [[STC, "גדר עומדת"], [C_WK, "נוספה השבוע"], [GRY, "אין גדר"], [FM ? "9DB0C8" : "B9A27A", "יסוד (בלי גדר)"]].forEach(([col, t], i) => { const x = W - 0.4 - (i + 1) * 1.75;
+      [[STC, "גדר עומדת"], [C_WK, `נוספה ${WL}`], [GRY, "אין גדר"], [FM ? "9DB0C8" : "B9A27A", "יסוד (בלי גדר)"]].forEach(([col, t], i) => { const x = W - 0.4 - (i + 1) * 1.75;
         sl.addShape(P.ShapeType.rect, { x: x + 1.48, y: 4.12, w: 0.2, h: 0.14, fill: { color: col }, line: { color: "8A9088", width: 0.5 } });
         T(sl, t, { x, y: 4.08, w: 1.44, h: 0.22, fontSize: 8.5, color: MUT, margin: 0, valign: "middle" }); });
     }
@@ -7129,8 +7143,8 @@ async function mgmtDeck(asOf, theme = "color") {
         T(sl, sub, { x: x + 0.12, y: y + 0.4, w: cw - 0.84, h: 0.24, fontSize: 9, color: MUT, margin: 0, fit: "shrink" });
         T(sl, [{ text: String(dn), options: { fontSize: 24, bold: true, color: kc } }, { text: `${RLM} / ${ii.length}`, options: { fontSize: 13, color: MUT } }, { text: `${RLM}  הושלמו`, options: { fontSize: 9.5, color: MUT } }], { x: x + 0.12, y: y + 0.66, w: cw - 0.24, h: 0.48, margin: 0, valign: "middle" });
         bar(sl, x + 0.14, y + 1.17, cw - 0.28, 0.1, ii.length ? dn / ii.length : 0, kc, mix(kc, "FFFFFF", 0.85));
-        T(sl, [...(wk ? [{ text: `השבוע +${wk}`, options: { bold: true, color: ORG, fontSize: 11 } }] : [{ text: "ללא שינוי השבוע", options: { color: MUT, fontSize: 9 } }]),
-          { text: `${mo ? ` · החודש +${mo}` : ""}${ip ? ` · ${ip} בביצוע` : ""}${ho ? ` · ${ho} HOLD` : ""}`, options: { fontSize: 9, color: MUT } }], { x: x + 0.12, y: y + 1.32, w: cw - 0.24, h: 0.3, margin: 0, valign: "top", fit: "shrink" });
+        T(sl, [...(wk ? [{ text: `${WL} +${wk}`, options: { bold: true, color: ORG, fontSize: 11 } }] : [{ text: `ללא שינוי ${WL}`, options: { color: MUT, fontSize: 9 } }]),
+          { text: `${mo ? ` · ${ML} +${mo}` : ""}${ip ? ` · ${ip} בביצוע` : ""}${ho ? ` · ${ho} HOLD` : ""}`, options: { fontSize: 9, color: MUT } }], { x: x + 0.12, y: y + 1.32, w: cw - 0.24, h: 0.3, margin: 0, valign: "top", fit: "shrink" });
         if (ch > 2) { const pills = FM ? [["הושלמו", dn, NAVY, NAVT], ["בביצוע", ip, NAV2, NAVT], ["HOLD", ho, "8B2E2E", "F5E9E9"], ["טרם", ii.length - dn - ip - ho, MUT, "F3F4F6"]] : [["הושלמו", dn, GRN, "E3F2E8"], ["בביצוע", ip, "9A7A0A", "FBF1CC"], ["HOLD", ho, "B5541C", "F8E1D6"], ["טרם", ii.length - dn - ip - ho, MUT, "EEF0EB"]], pw = (cw - 0.24 - 3 * 0.08) / 4;
           pills.forEach(([l, v, fc, bg], q) => { const px = x + cw - 0.12 - (q + 1) * pw - q * 0.08;
             sl.addShape(P.ShapeType.roundRect, { x: px, y: y + ch - 0.62, w: pw, h: 0.5, fill: { color: bg }, line: { color: bg }, rectRadius: 0.08 });
@@ -7150,7 +7164,7 @@ async function mgmtDeck(asOf, theme = "color") {
       header(sl, PR.t, `${cs} · נכון לתאריך ${fmtD(asOf)}`, { col: BAN(PR.col) });
       const cnt = (ii, k) => ii.filter(i => stOf(i) === k).length, dn = ii => ii.filter(i => i.status === "הושלם").length;
       // טבלה 1: סה״כ
-      const y1 = table(sl, ["פריט", "סה״כ", "הושלמו", "מתוכם השבוע", "בביצוע", "HOLD", "טרם"], [...PR.parts.map(x => [x.n, x.ii.length, dn(x.ii), cnt(x.ii, "wk") || "—", cnt(x.ii, "ip") || "—", cnt(x.ii, "ho") || "—", cnt(x.ii, "no") || "—"]),
+      const y1 = table(sl, ["פריט", "סה״כ", "הושלמו", `מתוכם ${WL}`, "בביצוע", "HOLD", "טרם"], [...PR.parts.map(x => [x.n, x.ii.length, dn(x.ii), cnt(x.ii, "wk") || "—", cnt(x.ii, "ip") || "—", cnt(x.ii, "ho") || "—", cnt(x.ii, "no") || "—"]),
         ...(PR.parts.length > 1 ? [(A => [tot("סה״כ"), tot(String(A.length)), tot(String(dn(A))), tot(String(cnt(A, "wk") || "—")), tot(String(cnt(A, "ip") || "—")), tot(String(cnt(A, "ho") || "—")), tot(String(cnt(A, "no") || "—"))])(PR.parts.flatMap(x => x.ii))] : [])],
         { x: W - 0.3 - 6.0, y: 1.22, w: 6.0, colW: [1.3, 0.75, 0.85, 0.95, 0.75, 0.7, 0.7], rh: 0.32, fs: 10.5 });
       // טבלה 2: לפי גזרה (צפון ← דרום) — הושלמו / סה״כ
@@ -7185,7 +7199,7 @@ async function mgmtDeck(asOf, theme = "color") {
             T(sl, c.t, { x: cx, y: cy, w: c.w, h: ch2, fontSize: Math.max(6.5, Math.min(12, 8.5 * sc)), bold: true, color: fg, align: "center", valign: "middle", margin: 0 }); }
           gy0 += hh + 0.07; }
         y += h + 0.14 * sc; }
-      [[C_WK, "הושלם השבוע"], [C_MON, "הושלם בחודש"], [C_OLD, "הושלם קודם"], [C_IP, "בביצוע"], [C_HOLD, "HOLD"], [C_NO, "טרם"]].forEach(([col, t], q) => { const x = W - 0.3 - (q + 1) * 1.45;
+      [[C_WK, `הושלם ${WL}`], [C_MON, `הושלם ${MB}`], [C_OLD, "הושלם קודם"], [C_IP, "בביצוע"], [C_HOLD, "HOLD"], [C_NO, "טרם"]].forEach(([col, t], q) => { const x = W - 0.3 - (q + 1) * 1.45;
         sl.addShape(P.ShapeType.roundRect, { x: x + 1.1, y: 7.0, w: 0.3, h: 0.18, fill: { color: col }, line: { color: col === C_NO ? "C9CFC4" : col }, rectRadius: 0.04 });
         T(sl, t, { x, y: 6.96, w: 1.05, h: 0.26, fontSize: 9, color: MUT, margin: 0, valign: "middle" }); });
       T(sl, "המספר על כל קוביה = ק.ד.", { x: 0.3, y: 6.96, w: 2.6, h: 0.26, fontSize: 9, color: MUT, margin: 0, valign: "middle" }); }
@@ -7212,14 +7226,14 @@ async function mgmtDeck(asOf, theme = "color") {
         sl.addShape(P.ShapeType.rect, { x: lx, y, w: 0.15, h, fill: { color: kc }, line: { color: kc } });
         T(sl, KIND_PLURAL[kk] || kk, { x: lx + 0.1, y: y + 0.04, w: LBL - 0.2, h: 0.3, fontSize: 13, bold: true, color: "FFFFFF", margin: 0, fit: "shrink" });
         T(sl, c.name, { x: lx + 0.1, y: y + 0.32, w: LBL - 0.2, h: 0.18, fontSize: 8.5, color: mix(kc, "FFFFFF", 0.82), margin: 0, fit: "shrink" });
-        T(sl, [{ text: String(dn), options: { fontSize: 17, bold: true, color: "FFFFFF" } }, { text: `${RLM} / ${ii.length} הושלמו`, options: { fontSize: 9, color: mix(kc, "FFFFFF", 0.85) } }, ...(wk ? [{ text: `  השבוע +${wk}`, options: { fontSize: 9.5, bold: true, color: "FFE2B8" } }] : [])], { x: lx + 0.1, y: y + 0.5, w: LBL - 0.2, h: 0.32, margin: 0, valign: "middle" });
+        T(sl, [{ text: String(dn), options: { fontSize: 17, bold: true, color: "FFFFFF" } }, { text: `${RLM} / ${ii.length} הושלמו`, options: { fontSize: 9, color: mix(kc, "FFFFFF", 0.85) } }, ...(wk ? [{ text: `  ${WL} +${wk}`, options: { fontSize: 9.5, bold: true, color: "FFE2B8" } }] : [])], { x: lx + 0.1, y: y + 0.5, w: LBL - 0.2, h: 0.32, margin: 0, valign: "middle" });
         if (h > 1.15) T(sl, `${ip ? `${ip} בביצוע` : ""}${ip && ho ? " · " : ""}${ho ? `${ho} HOLD` : ""}`, { x: lx + 0.1, y: y + 0.94, w: LBL - 0.2, h: 0.22, fontSize: 8.5, color: mix(kc, "FFFFFF", 0.85), margin: 0 });
         for (const ch of L.out) { const [bg, fg] = chipCol(ch.it), cx = CX1 - ch.x - ch.w, cy = y + 0.13 + ch.line * (CH + 0.09);
           sl.addShape(P.ShapeType.roundRect, { x: cx, y: cy, w: ch.w, h: CH, fill: { color: bg }, line: { color: bg === C_IP ? (FM ? "B8C3D1" : "D4B53A") : bg }, rectRadius: 0.06 });
           T(sl, ch.t, { x: cx, y: cy, w: ch.w, h: CH, fontSize: 8.5, bold: true, color: fg, align: "center", valign: "middle", margin: 0 }); }
         if (L.more) T(sl, `…ועוד ${L.more}`, { x: CX0, y: y + h - 0.32, w: CW, h: 0.22, fontSize: 8.5, color: MUT, margin: 0 });
         y += h + 0.1; }
-      [[C_WK, "הושלם השבוע"], [C_MON, "הושלם בחודש"], [C_OLD, "הושלם קודם"], [C_IP, "בביצוע"], [C_HOLD, "HOLD"]].forEach(([col, t], q) => { const x = W - 0.3 - (q + 1) * 1.55;
+      [[C_WK, `הושלם ${WL}`], [C_MON, `הושלם ${MB}`], [C_OLD, "הושלם קודם"], [C_IP, "בביצוע"], [C_HOLD, "HOLD"]].forEach(([col, t], q) => { const x = W - 0.3 - (q + 1) * 1.55;
         sl.addShape(P.ShapeType.roundRect, { x: x + 1.2, y: 7.0, w: 0.3, h: 0.18, fill: { color: col }, line: { color: col }, rectRadius: 0.04 });
         T(sl, t, { x, y: 6.96, w: 1.15, h: 0.26, fontSize: 9, color: MUT, margin: 0, valign: "middle" }); });
       T(sl, "המספר על כל פריט = ק.ד.", { x: 2.2, y: 6.96, w: 2.4, h: 0.26, fontSize: 9, color: MUT, margin: 0, valign: "middle" }); });
@@ -8554,7 +8568,7 @@ $app.addEventListener("click", async e => {
   else if (act === "spMove") spMoveModal(b.dataset.id);
   else if (act === "issuesDoc") issuesDoc(b.dataset.id);
   else if (act === "issuesDocIn") { const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".doc,.docx,.htm,.html,.mht"; inp.onchange = () => inp.files[0] && issuesDocIn(b.dataset.id, inp.files[0]); inp.click(); }
-  else if (act === "mgmtDeck") { b.disabled = true; b.textContent = "מכין מצגת…"; try { await mgmtDeck(ui.repDate || todayStr(), ui.deckTheme || "color"); } catch (e) { alertModal(e.message, "לא ניתן להפיק מצגת"); } b.disabled = false; b.textContent = "הפקת מצגת הנהלה (PowerPoint)"; }
+  else if (act === "mgmtDeck") { b.disabled = true; b.textContent = "מכין מצגת…"; try { await mgmtDeck(ui.repDate || todayStr(), ui.deckTheme || "color", ui.deckPer || 7); } catch (e) { alertModal(e.message, "לא ניתן להפיק מצגת"); } b.disabled = false; b.textContent = "הפקת מצגת הנהלה (PowerPoint)"; }
   else if (act === "clrManLen") await api.update("designSegments", b.dataset.id, { lengthKm: "" });
   else if (act === "delOffice") { const o = RAW.designOffices[b.dataset.id], segs = list("designSegments").filter(s => s.officeId === b.dataset.id), sid = new Set(segs.map(s => s.id));
     const used = list("progress").filter(p => sid.has(p.segmentId)).length, kds = list("kdSections").filter(k => k.officeId === b.dataset.id);
@@ -8622,6 +8636,7 @@ $app.addEventListener("change", async e => {
   if (t.dataset.act === "spec") { const c = RAW.contractors[t.dataset.id], cur = specsOf(c || {});
     const nx = t.checked ? [...new Set([...cur, t.value])] : cur.filter(x => x !== t.value);
     await api.update("contractors", t.dataset.id, { specialties: nx.join(" · ") }); return; }
+  if (t.dataset.act === "deckPer") { ui.deckPer = +t.value || 7; render(); return; }
   if (t.dataset.act === "repDate") { if (t.value && +t.value.slice(0, 4) < 1990) return; ui.repDate = t.value || todayStr(); render(); return; }
   if (t.dataset.act === "quietDays") { const v = Math.max(1, Math.round(Number(t.value) || 7)); RAW.tableConfig?.settings ? await api.update("tableConfig", "settings", { quietDays: v }) : await api.put("tableConfig", "settings", { quietDays: v }); return; }
   if (t.dataset.act === "trackStart") { if (t.value && +t.value.slice(0, 4) < 1990) return; RAW.tableConfig?.settings ? await api.update("tableConfig", "settings", { trackStart: t.value }) : await api.put("tableConfig", "settings", { trackStart: t.value }); return; }
